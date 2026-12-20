@@ -1,0 +1,2 @@
+refuse_immutable.bl:2:1: 'a' is not mutable; declare it with `let mut a`
+bleed: 1 problem(s); nothing was run

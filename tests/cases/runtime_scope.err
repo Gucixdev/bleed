@@ -1,0 +1,3 @@
+bleed: line 4: './work/../outside.txt' is outside every scope
+bleed: undoing step "a"
+bleed: rolled back

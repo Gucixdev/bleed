@@ -1,0 +1,5 @@
+bleed: line 14: command failed with exit status 1
+bleed: undoing step "three"
+bleed: undoing step "two"
+bleed: undoing step "one"
+bleed: rolled back

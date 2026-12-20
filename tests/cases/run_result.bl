@@ -1,0 +1,9 @@
+use cmd printf pure
+use cmd false pure
+use cmd grep pure
+let a = run printf 'x\ny\n'
+case a { Ok(t) => say("ok:$t"), Err(e) => say("err:$e") }
+let b = run false
+case b { Ok(t) => say("ok:$t"), Err(e) => say("err:$e") }
+let c = run printf abc | grep -c zzz
+case c { Ok(t) => say("ok:$t"), Err(e) => say("err:$e") }

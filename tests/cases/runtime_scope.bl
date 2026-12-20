@@ -1,0 +1,6 @@
+scope "./work"
+let p = "./work/../outside.txt"
+step "a" {
+    fs.write(p, "x")
+}
+say("not reached")

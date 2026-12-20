@@ -1,0 +1,9 @@
+use cmd false pure
+scope "./work"
+step "twice" {
+    fs.write("./work/a.txt", "one")
+    fs.write("./work/a.txt", "two")
+    fs.remove("./work/a.txt")
+    fs.write("./work/a.txt", "three")
+    false
+}

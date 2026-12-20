@@ -1,0 +1,12 @@
+var i = 0
+var c = 0
+var s = ""
+while i < 20000 {
+    s = s + "blood"
+    c = c + len(s)
+    if len(s) >= 500 {
+        s = ""
+    }
+    i = i + 1
+}
+say("strings {c}")

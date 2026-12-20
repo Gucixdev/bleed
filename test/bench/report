@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""report - turn the lines printed by ./run into a table (ms, mean +- stddev) and a ratio to dash.
+usage: report FILE   (the captured output of run)"""
+import sys
+
+rows = {}
+env = []
+check = []
+shells = []
+for line in open(sys.argv[1], errors="replace"):
+    p = line.rstrip("\n").split(" ")
+    if p[0] == "ENV":
+        env.append(" ".join(p[1:]))
+    elif p[0] == "CHECK" and p[2:3] and p[3] != "OK":
+        check.append(line.strip())
+    elif p[0] == "RESULT":
+        w, k, mean, sd, mn = p[1], p[2], float(p[3]), float(p[4]), float(p[5])
+        rows.setdefault(w, {})[k] = (mean * 1000, sd * 1000, mn * 1000)
+        if k not in shells:
+            shells.append(k)
+print("\n".join("  " + e for e in env))
+print()
+cw = 15
+print("workload  " + "".join(k.rjust(cw) for k in shells))
+for w, r in rows.items():
+    cells = []
+    for k in shells:
+        if k in r:
+            m, sd, _ = r[k]
+            cells.append(f"{m:.1f}±{sd:.1f}".rjust(cw))
+        else:
+            cells.append("-".rjust(cw))
+    print(w.ljust(10) + "".join(cells))
+print("\nratio to dash (below 1 = faster than dash, mean)")
+print("workload  " + "".join(k.rjust(cw) for k in shells))
+for w, r in rows.items():
+    base = r.get("dash", (0,))[0]
+    cells = [(f"{r[k][0] / base:.2f}" if k in r and base else "-").rjust(cw) for k in shells]
+    print(w.ljust(10) + "".join(cells))
+if check:
+    print("\nnot timed (wrong output, missing file or failure):")
+    print("\n".join("  " + c for c in check))

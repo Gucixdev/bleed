@@ -1,0 +1,2 @@
+let r = Ok(1)
+let x = case r { Ok(v) => v }

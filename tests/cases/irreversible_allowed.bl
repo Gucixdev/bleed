@@ -1,0 +1,5 @@
+use cmd printf
+step "mail" irreversible "mail cannot be recalled" {
+    printf sent
+}
+say("done")

@@ -1,0 +1,4 @@
+use cmd printf
+step "a" {
+    printf hi
+}

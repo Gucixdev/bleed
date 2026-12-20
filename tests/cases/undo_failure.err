@@ -1,0 +1,5 @@
+bleed: line 10: command failed with exit status 1
+bleed: undoing step "b"
+bleed: undoing step "a"
+bleed: undo of step "a" failed: command failed with exit status 1
+bleed: rollback is incomplete: 1 undo(s) failed; look at what is left before running again

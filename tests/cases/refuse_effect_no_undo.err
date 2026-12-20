@@ -1,0 +1,2 @@
+refuse_effect_no_undo.bl:3:5: the command 'printf' cannot be undone by the journal: give the step an `undo { }` block or mark it `irreversible "why"`
+bleed: 1 problem(s); nothing was run

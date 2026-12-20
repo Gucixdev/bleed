@@ -1,0 +1,9 @@
+let r = Ok(5)
+case r {
+    Ok(n) => {
+        say("block got $n")
+        let m = n * 2
+        say(m)
+    }
+    Err(_) => say("no")
+}

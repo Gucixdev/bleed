@@ -1,0 +1,6 @@
+ok[]
+ok[y]
+ok[p
+q]
+err:exit 3
+err:exit 4: oops

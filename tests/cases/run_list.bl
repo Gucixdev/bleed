@@ -1,0 +1,13 @@
+use cmd false pure
+use cmd printf pure
+use cmd sh pure
+let a = run false && printf x
+case a { Ok(t) => say("ok[$t]"), Err(e) => say("err:$e") }
+let b = run false || printf y
+case b { Ok(t) => say("ok[$t]"), Err(e) => say("err:$e") }
+let c = run printf p && printf q
+case c { Ok(t) => say("ok[$t]"), Err(e) => say("err:$e") }
+let d = run sh -c 'exit 2' | sh -c 'exit 3'
+case d { Ok(t) => say("ok[$t]"), Err(e) => say("err:$e") }
+let e = run sh -c 'echo oops >&2; exit 4'
+case e { Ok(t) => say("ok[$t]"), Err(e) => say("err:$e") }

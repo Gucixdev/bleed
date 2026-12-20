@@ -1,0 +1,2 @@
+refuse_unknown_command.bl:1:1: unknown command 'nosuchprogram_xyz'; declare it with `use cmd nosuchprogram_xyz`
+bleed: 1 problem(s); nothing was run

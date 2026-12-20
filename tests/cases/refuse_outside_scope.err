@@ -1,0 +1,2 @@
+refuse_outside_scope.bl:3:5: './elsewhere/x' is outside every scope
+bleed: 1 problem(s); nothing was run

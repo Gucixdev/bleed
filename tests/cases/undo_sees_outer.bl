@@ -1,0 +1,9 @@
+use cmd printf
+use cmd false pure
+let who = "outer"
+step "a" {
+    printf a > /dev/null
+} undo {
+    say("undoing for $who")
+}
+false

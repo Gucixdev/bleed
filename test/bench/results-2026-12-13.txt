@@ -1,0 +1,41 @@
+  kernel 6.12.117+deb13-cloud-amd64
+  cpu Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz
+  cpus 2
+  runs 15 warmup 3
+  hyperfine hyperfine 1.19.0
+  dash 0.5.12-12
+  bash 5.2.37(1)-release
+  ksh 20240113-1.0.10-2
+  mksh 59c-41+b2
+  zsh 5.9-8+b25
+  busybox BusyBox v1.37.0 (Debian 1:1.37.0-6+b9) multi-call binary.
+  fish fish, version 4.0.2
+  blood blood v0.1.5 fc9b311
+
+workload             dash           bash            ksh           mksh            zsh        busybox           fish          blood
+empty             0.6±0.0        0.8±0.0        0.8±0.1        1.5±0.2        1.5±0.1        0.6±0.1        1.5±0.1        0.6±0.0
+arith          108.1±15.3     323.0±48.7      143.7±4.0              -     282.1±26.4     171.5±13.8   6757.7±822.2       32.4±1.3
+strings         74.6±12.0     185.8±17.7       56.3±4.1     181.1±53.5     254.1±32.0     122.8±26.5   3453.0±409.8       25.7±2.8
+func             57.9±9.2     269.1±44.2     101.6±17.5              -     366.9±18.7       81.2±8.0   2928.7±382.8       29.2±9.2
+funcsub        402.0±71.7     739.3±66.8       28.6±4.9              -     692.5±73.6     389.5±26.7              -              -
+spawn           115.3±5.7     186.7±11.9      146.0±5.8     176.0±10.1     186.4±19.8      142.2±6.5      136.6±4.1      158.2±8.2
+pipe             62.0±1.5       80.1±3.3       63.1±2.7       67.5±0.8       84.4±2.5       63.0±2.8      65.2±23.0       67.7±5.8
+glob             10.3±0.4       34.3±1.4       19.9±1.9       30.2±5.3       26.8±7.2       18.9±2.8    910.4±126.9       45.9±0.3
+
+ratio to dash (below 1 = faster than dash, mean)
+workload             dash           bash            ksh           mksh            zsh        busybox           fish          blood
+empty                1.00           1.37           1.32           2.43           2.47           0.98           2.47           0.92
+arith                1.00           2.99           1.33              -           2.61           1.59          62.52           0.30
+strings              1.00           2.49           0.75           2.43           3.40           1.64          46.27           0.34
+func                 1.00           4.65           1.76              -           6.34           1.40          50.59           0.50
+funcsub              1.00           1.84           0.07              -           1.72           0.97              -              -
+spawn                1.00           1.62           1.27           1.53           1.62           1.23           1.18           1.37
+pipe                 1.00           1.29           1.02           1.09           1.36           1.02           1.05           1.09
+glob                 1.00           3.34           1.94           2.94           2.61           1.84          88.67           4.47
+
+not timed (wrong output, missing file or failure):
+  CHECK arith mksh WRONG arith 1036366208 (reference: arith 130156195)
+  CHECK func mksh WRONG func 294438656 (reference: func 1799947492)
+  CHECK funcsub mksh WRONG funcsub -1146262144 (reference: funcsub 735799411)
+  CHECK funcsub fish MISSING no funcsub.fish
+  CHECK funcsub blood MISSING no funcsub.bx

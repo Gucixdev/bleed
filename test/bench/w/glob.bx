@@ -1,0 +1,9 @@
+var n = 0
+var k = 0
+while k < 10 {
+    for f in std.glob("/tmp/g/*") {
+        n = n + 1
+    }
+    k = k + 1
+}
+say("glob {n}")

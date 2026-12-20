@@ -1,0 +1,1 @@
+echo 'empty 0'

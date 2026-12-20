@@ -1,0 +1,4 @@
+use cmd printf pure
+use cmd sort pure
+use cmd grep pure
+printf 'b\na\nc\n' | sort | grep -v c

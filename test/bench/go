@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# go - the whole benchmark in the VM: stage the files, run ./run inside test/shells vm, print the report.
+# usage: go [run options, e.g. -r 20 -S dash,blood]     output also saved to $OUT (default: results-DATE.txt here)
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/bleed-shells"
+[ -x "$CACHE/blood" ] || { echo "go: no blood binary; run test/bench/blood-build first" >&2; exit 2; }
+OUT=${OUT:-$HERE/results-$(date +%F).txt}
+stage=$(mktemp -d "${TMPDIR:-/tmp}/bench-stage.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+cp -r "$HERE/w" "$HERE/run" "$stage/"
+cp "$CACHE/blood" "$stage/blood"
+raw="$stage.raw"
+trap 'rm -rf -- "$stage" "$raw"' EXIT
+VMTIMEOUT=${VMTIMEOUT:-3000} "$HERE/../shells" vm -C "$stage" -- ./run "$@" >"$raw"
+"$HERE/report" "$raw" | tee "$OUT"

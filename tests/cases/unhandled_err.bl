@@ -1,0 +1,6 @@
+scope "./work"
+step "a" {
+    fs.write("./work/a.txt", "changed")
+    fs.remove("./work/does-not-exist")
+}
+say("not reached")

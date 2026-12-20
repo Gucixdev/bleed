@@ -1,0 +1,10 @@
+use cmd printf pure
+use cmd cat pure
+scope "./work"
+step "w" {
+    printf 'one\n' > ./work/out.txt
+    printf 'two\n' >> ./work/out.txt
+    printf 'oops\n' 2> ./work/err.txt > /dev/null
+}
+cat work/out.txt
+cat < work/keep.txt

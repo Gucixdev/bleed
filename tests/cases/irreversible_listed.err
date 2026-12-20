@@ -1,0 +1,3 @@
+bleed: steps that cannot be undone:
+  irreversible_listed.bl:2: "mail": mail cannot be recalled
+bleed: refused; run again with --allow-irreversible if that is meant

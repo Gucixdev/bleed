@@ -1,0 +1,81 @@
+#!/bin/bash
+# Mutation test: change the source in a COPY, one small change at a time, and check that `cargo test` notices.
+# A mutant that survives means a behaviour no test pins down. The first line is a control with no change: it must show 0.
+# usage: test/mutate            (needs TMPDIR; builds offline; the copy is made under TMPDIR and removed at the end)
+set -u
+here=$(cd "$(dirname "$0")/.." && pwd)
+: "${TMPDIR:?set TMPDIR to a scratch folder}"
+work=$(mktemp -d "$TMPDIR/bleed-mutate.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+export CARGO_TARGET_DIR=$work/target
+
+# file@@old text (must occur exactly once; \n is a newline)@@new text@@what it breaks
+MUTANTS=$(cat <<'LIST'
+src/eval.rs@@o.status != 0 && o.last_ran@@o.status != 0@@a failed && list counts as a failure
+src/eval.rs@@std::mem::take(&mut self.done).into_iter().rev()@@std::mem::take(&mut self.done).into_iter()@@steps undone oldest first
+src/eval.rs@@for u in d.fs.iter().rev()@@for u in d.fs.iter()@@file changes undone oldest first
+src/eval.rs@@Value::Err(x) => Err(format!("unhandled error: {x}").into()),@@Value::Err(_) => Ok(()),@@an Err in statement position is ignored
+src/eval.rs@@if !self.scopes.iter().any(|sc| r.starts_with(sc))@@if false@@runtime scope check off
+src/eval.rs@@if bad == 0 { 1 } else { 3 }@@1@@a failed rollback still exits 1
+src/eval.rs@@if o.status == 0 || !o.last_ran {@@if o.status == 0 {@@run result ignores the skipped-last rule
+src/eval.rs@@self.rt.rec = Some(Vec::new());@@self.rt.rec = None;@@file changes of a step are not recorded
+src/eval.rs@@failing.into_iter().chain(@@None.into_iter().chain(@@the failing step is not undone
+src/eval.rs@@(Rem, Int(a), Int(b)) => Int(a.checked_rem(*b).ok_or("integer overflow")?)@@(Rem, Int(a), Int(b)) => Int(a.checked_div(*b).ok_or("integer overflow")?)@@% behaves as /
+src/eval.rs@@(Div | Rem, Int(_), Int(0)) => return Err("division by zero".into()),@@@@division by zero is not caught
+src/exec.rs@@Conn::And => out.status != 0,@@Conn::And => out.status == 0,@@&& runs the right side after a failure
+src/exec.rs@@statuses.iter().rev().find(|s| **s != 0)@@statuses.iter().find(|s| **s != 0)@@pipefail takes the left-most failure
+src/exec.rs@@statuses.iter().rev().find(|s| **s != 0).copied().unwrap_or(0)@@statuses.last().copied().unwrap_or(0)@@pipefail off (status of the last command)
+src/exec.rs@@let undo = rt.journal.snapshot(&path, true)?;@@let undo = rt.journal.snapshot(&path, false)?;@@a redirect shares bytes with the saved copy
+src/journal.rs@@let linked = if in_place { Err(io::Error::from(ErrorKind::Unsupported)) } else { fs::hard_link(path, &saved) };@@let linked = fs::hard_link(path, &saved);@@in_place copy dropped
+src/journal.rs@@if fs::symlink_metadata(path).is_ok() {\n                    return Err(format!("{} exists again@@if false {\n                    return Err(format!("{} exists again@@undo of a move overwrites a new file
+src/check.rs@@(Ctx::Top, _) => self.err(@@(Ctx::Top, _) => drop(@@an effect outside a step is allowed
+src/check.rs@@if !undo && !irreversible {@@if false {@@an external effect needs no undo
+src/check.rs@@if ok && er || so && no || t && f {@@if ok || er || so || no || t || f {@@case exhaustiveness too lax
+src/check.rs@@if !self.scopes.iter().any(|s| r.starts_with(s)) {@@if false {@@static scope check off
+src/check.rs@@Some(false) => self.err(s.pos, format!("'{name}' is not mutable@@Some(false) => drop(format!("'{name}' is not mutable@@assigning to an immutable variable is allowed
+src/main.rs@@if execute && !allow_irreversible {@@if false {@@irreversible steps run without the flag
+src/parse.rs@@return self.err("background jobs ('&') are not in edition 1 yet");@@return self.err("jobs");@@background jobs are refused with a message
+LIST
+)
+
+mkcopy() {
+    rm -rf "$work/c"; mkdir -p "$work/c"
+    cp -r "$here/src" "$here/tests" "$here/Cargo.toml" "$work/c/"
+}
+
+# apply "file" "old" "new": exactly one occurrence, else say so
+apply() {
+    python3 -I - "$1" "$2" "$3" <<'PY'
+import sys
+f, old, new = sys.argv[1:4]
+unesc = lambda s: s.replace('\\n', '\n')
+old, new = unesc(old), unesc(new)
+t = open(f).read()
+n = t.count(old)
+if n != 1:
+    print(f"STALE: {n} occurrences of: {old[:60]}")
+    sys.exit(3)
+open(f, 'w').write(t.replace(old, new))
+PY
+}
+
+run_tests() { (cd "$work/c" && cargo test --offline -q >"$work/log" 2>&1); }
+
+echo "control (no change):"
+mkcopy
+if run_tests; then echo "  ok, tests pass"; else echo "  CONTROL FAILS, stop"; tail -20 "$work/log"; exit 1; fi
+
+killed=0 survived=0 stale=0
+while read -r line; do
+    [ -n "$line" ] || continue
+    file=${line%%@@*}; rest=${line#*@@}
+    old=${rest%%@@*}; rest=${rest#*@@}
+    new=${rest%%@@*}; what=${rest#*@@}
+    mkcopy
+    if ! out=$(cd "$work/c" && apply "$file" "$old" "$new"); then
+        echo "  STALE   $what ($out)"; stale=$((stale + 1)); continue
+    fi
+    if run_tests; then echo "  SURVIVED  $what"; survived=$((survived + 1)); else echo "  killed    $what"; killed=$((killed + 1)); fi
+done <<<"$MUTANTS"
+echo "killed $killed, survived $survived, stale $stale"
+[ "$survived" = 0 ] && [ "$stale" = 0 ]

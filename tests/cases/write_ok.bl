@@ -1,0 +1,11 @@
+use cmd cat pure
+scope "./work"
+step "write" {
+    fs.write("./work/a.txt", "new\n")
+    fs.write("./work/b.txt", "brand new\n")
+    fs.mkdir("./work/d")
+}
+cat work/a.txt work/b.txt
+say(fs.exists("./work/d"))
+let r = fs.read("./work/b.txt")
+case r { Ok(t) => say("read:$t"), Err(e) => say(e) }

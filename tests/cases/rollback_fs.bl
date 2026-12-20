@@ -1,0 +1,10 @@
+use cmd false pure
+scope "./work"
+step "change" {
+    fs.write("./work/a.txt", "changed")
+    fs.write("./work/new.txt", "created")
+    fs.mkdir("./work/d")
+    fs.remove("./work/keep.txt")
+    false
+}
+say("not reached")

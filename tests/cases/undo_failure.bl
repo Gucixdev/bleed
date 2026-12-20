@@ -1,0 +1,11 @@
+use cmd printf
+use cmd false pure
+use cmd true pure
+step "a" {
+    printf a > /dev/null
+} undo {
+    false
+}
+step "b" {
+    false
+}

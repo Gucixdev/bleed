@@ -1,0 +1,7 @@
+use cmd true pure
+use cmd false pure
+false && true
+false || true
+true && false || true
+say("alive")
+false && false

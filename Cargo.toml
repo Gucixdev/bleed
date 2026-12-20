@@ -1,0 +1,17 @@
+# bleed: a shell where a script is a transaction. No dependency is added (std only, no [dependencies] table).
+[package]
+name = "bleed"
+version = "0.0.1"
+edition = "2024"
+description = "A safe shell: scripts are transactions, checked before they start"
+license = "MIT"
+
+[[bin]]
+name = "bleed"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

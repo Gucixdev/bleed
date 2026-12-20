@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# shells - one file, one reproducible box holding every shell bleed is compared with.
+#
+# usage:
+#   test/shells build                     build the image (pinned base, pinned package date, pinned ShellSpec)
+#   test/shells versions                  print the versions inside and FAIL if one differs from the pins below
+#   test/shells run [--rw] [--net] [-C DIR] [-- CMD ARGS...]
+#                                         run CMD in the box (default: bash). DIR (default: the current folder) is
+#                                         mounted at /work, read-only unless --rw. No network unless --net.
+#   test/shells vm-build                  make the VM disk and take the kernel from the pinned image (about 1-2 min)
+#   test/shells vm [-C DIR] [-- CMD ARGS...]
+#                                         run CMD inside a real QEMU/KVM virtual machine with its own kernel
+#                                         (default: uname -r). DIR is a read-only copy at /work. No network.
+#                                         The exit status of CMD is the exit status of this command.
+#   test/shells where                     print the image name and the pins
+#
+# What is pinned (change a pin on purpose, in this file, and nothing else moves):
+#   BASE      the Debian image by content digest, not by tag
+#   SNAP      the date of snapshot.debian.org every package comes from, so the same names give the same bytes
+#   PKGS      the exact package versions; `versions` checks them in the built image
+#   SHELLSPEC the release tarball and its sha256, checked before it goes into the image
+#
+# `run` is a container (podman, rootless): it shares the host kernel. That is enough for behaviour and conformance.
+# `vm` is a real virtual machine (QEMU with KVM) booting the pinned Debian kernel, so the kernel is the same on every
+# host; the CPU is still the host's, so a benchmark must say which CPU it ran on. Without /dev/kvm it falls back to
+# QEMU's software emulation and says so (slow, its timings mean nothing).
+# Needs: podman, curl, sha256sum; for vm also qemu-system-x86_64, mke2fs, fakeroot. Installs nothing in the system.
+set -euo pipefail
+
+BASE='docker.io/library/debian@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d'
+SNAP='20261201T000000Z'
+SUITE='trixie'
+IMG='localhost/bleed-shells:1'
+SHELLSPEC_VER='0.28.1'
+SHELLSPEC_URL="https://github.com/shellspec/shellspec/archive/refs/tags/${SHELLSPEC_VER}.tar.gz"
+SHELLSPEC_SHA='400d835466429a5fe6c77a62775a9173729d61dd43e05dfa893e8cf6cb511783'
+PKGS=(
+	dash=0.5.12-12
+	bash=5.2.37-2+b10
+	zsh=5.9-8+b25
+	fish=4.0.2-1
+	ksh=20240113-1.0.10-2
+	mksh=59c-41+b2
+	busybox=1:1.37.0-6+b9
+	hyperfine=1.19.0-1+b3
+	shellcheck=0.10.0-1
+	bats=1.11.1-1
+	gcc=4:14.2.0-1
+	make=4.4.1-2
+	libc6-dev=2.41-12+deb13u5
+	linux-image-6.12.117+deb13-cloud-amd64=6.12.117-1
+)
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/bleed-shells"
+
+die() { printf 'shells: %s\n' "$*" >&2; exit 2; }
+need() { command -v "$1" >/dev/null 2>&1 || die "needs $1"; }
+
+build() {
+	need podman; need curl; need sha256sum
+	mkdir -p "$CACHE"
+	local tgz="$CACHE/shellspec-$SHELLSPEC_VER.tar.gz"
+	[ -f "$tgz" ] || curl -fsSL -m 120 -o "$tgz" "$SHELLSPEC_URL"
+	printf '%s  %s\n' "$SHELLSPEC_SHA" "$tgz" | sha256sum -c --quiet - || die "shellspec tarball does not match its pinned sha256"
+	local ctx
+	ctx=$(mktemp -d)
+	[ -n "$ctx" ] && [ -d "$ctx" ] || die "no temp folder"
+	# shellcheck disable=SC2064
+	trap "rm -rf -- '$ctx'" EXIT
+	cp "$tgz" "$ctx/shellspec.tar.gz"
+	cat >"$ctx/Containerfile" <<EOF
+FROM $BASE
+RUN rm -f /etc/apt/sources.list.d/* \\
+ && echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/$SNAP/ $SUITE main" > /etc/apt/sources.list \\
+ && apt-get -o Acquire::Check-Valid-Until=false update -qq \\
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${PKGS[*]} \\
+ && apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY shellspec.tar.gz /tmp/shellspec.tar.gz
+RUN tar xzf /tmp/shellspec.tar.gz -C /opt && ln -s /opt/shellspec-$SHELLSPEC_VER/shellspec /usr/local/bin/shellspec && rm /tmp/shellspec.tar.gz
+RUN useradd -m -u 1000 box
+USER box
+WORKDIR /work
+EOF
+	podman build -q -t "$IMG" -f "$ctx/Containerfile" "$ctx" >/dev/null
+	echo "built $IMG"
+}
+
+# run the box: no network, no capabilities, no new privileges, bounded processes and memory, read-only root,
+# the folder mounted read-only unless --rw
+box() {
+	local rw=ro net=none dir=$PWD boxuser=box
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--rw) rw=rw ;;
+		--net) net=pasta ;;
+		-C) dir=${2:?-C needs a folder}; shift ;;
+		--) shift; break ;;
+		*) break ;;
+		esac
+		shift
+	done
+	[ $# -gt 0 ] || set -- bash
+	need podman
+	podman image exists "$IMG" || die "no image; run: test/shells build"
+	[ -d "$dir" ] || die "no folder $dir"
+	home=/home/$boxuser
+	exec podman run --rm --userns=keep-id --user 1000 --network "$net" --cap-drop all \
+		--security-opt no-new-privileges --pids-limit 512 --memory 2g --read-only \
+		--tmpfs /tmp:rw,size=256m --tmpfs "$home":rw,size=64m,mode=1777 \
+		-v "$dir:/work:$rw" "$IMG" "$@"
+}
+
+versions() {
+	need podman
+	podman image exists "$IMG" || die "no image; run: test/shells build"
+	local want got bad=0 p names=()
+	for p in "${PKGS[@]}"; do names+=("${p%%=*}"); done
+	got=$(podman run --rm --network none "$IMG" dpkg-query -W -f '${Package}=${Version}\n' "${names[@]}")
+	for p in "${PKGS[@]}"; do
+		if printf '%s\n' "$got" | grep -qxF -- "$p"; then
+			printf 'ok   %s\n' "$p"
+		else
+			printf 'DIFF %s (image has: %s)\n' "$p" "$(printf '%s\n' "$got" | grep "^${p%%=*}=" || echo none)"
+			bad=1
+		fi
+	done
+	podman run --rm --network none "$IMG" sh -c 'echo "shellspec $(shellspec --version)"; hyperfine --version; gcc --version | head -1; cat /etc/debian_version'
+	want=$(podman image inspect "$IMG" --format '{{.Id}}')
+	echo "image $want"
+	return $bad
+}
+
+VMTIMEOUT=${VMTIMEOUT:-300}
+
+vm_build() {
+	need podman; need mke2fs; need fakeroot; need tar; need sfdisk; need truncate
+	podman image exists "$IMG" || die "no image; run: test/shells build"
+	mkdir -p "$CACHE"
+	local tmp cid mb
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/shells-vm.XXXXXX")
+	[ -n "$tmp" ] && [ -d "$tmp" ] || die "no temp folder"
+	# shellcheck disable=SC2064
+	trap "rm -rf -- '$tmp'" EXIT
+	cid=$(podman create --network none "$IMG" true)
+	podman export "$cid" -o "$tmp/root.tar"
+	podman rm "$cid" >/dev/null
+	cat >"$tmp/vminit" <<'INIT'
+#!/bin/sh
+# The root is found by PARTUUID and the work disk by label, never by device number: NVMe namespaces are probed
+# asynchronously and nvme0n1 was the work disk about half of the time.
+# The disks are NVMe because the Debian cloud kernel has NVMe built in but virtio-blk only as a module (no initramfs).
+# pid 1 of the VM: mount, run the command from the kernel line as uid 1000, print its status, power off.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+u=box
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+mount -t tmpfs -o size=256m,mode=1777 tmp /tmp
+mount -t tmpfs -o size=64m,uid=1000,gid=1000 home "/home/$u"
+mount -t ext4 -o ro LABEL=bleedwork /work || echo "vminit: no /work"
+cmd=$(sed -n 's/.*vmcmd=\([^ ]*\).*/\1/p' /proc/cmdline | base64 -d)
+cd /work || cd /
+printf '\nBLEED-VM-START\n'
+setpriv --reuid=1000 --regid=1000 --clear-groups env HOME="/home/$u" bash -c "$cmd"
+rc=$?
+printf '\nBLEED-VM-EXIT:%s\n' "$rc"
+sleep 1
+echo 1 >/proc/sys/kernel/sysrq
+echo o >/proc/sysrq-trigger
+sleep 5
+INIT
+	# shellcheck disable=SC2016
+	fakeroot sh -c '
+		set -e
+		mkdir "$1/root" "$1/root/work" && tar -xpf "$1/root.tar" -C "$1/root"
+		install -m 755 "$1/vminit" "$1/root/vminit"
+		mb=$(( $(du -sm "$1/root" | cut -f1) * 13 / 10 + 64 ))
+		truncate -s "$((mb + 2))M" "$1/root.ext4"
+		printf "label: dos\nlabel-id: 0x4d595a21\n2048,,L\n" | sfdisk -q "$1/root.ext4"
+		E2FSPROGS_FAKE_TIME=1796083200 mke2fs -q -F -t ext4 -U 11111111-2222-3333-4444-555555555555 \
+			-E offset=1048576,hash_seed=11111111-2222-3333-4444-555555555555 -d "$1/root" "$1/root.ext4" "${mb}M"
+	' sh "$tmp"
+	set -- "$tmp"/root/boot/vmlinuz-*
+	[ $# -eq 1 ] && [ -f "$1" ] || die "expected exactly one kernel in the image, got: $*"
+	cp "$1" "$CACHE/vmlinuz"
+	mv "$tmp/root.ext4" "$CACHE/root.ext4"
+	printf 'kernel %s\n' "$(basename "$1")"
+	sha256sum "$CACHE/vmlinuz" "$CACHE/root.ext4"
+}
+
+vm() {
+	local dir=$PWD accel cmd tmp mb rc out
+	while [ $# -gt 0 ]; do
+		case $1 in
+		-C) dir=${2:?-C needs a folder}; shift ;;
+		--) shift; break ;;
+		*) break ;;
+		esac
+		shift
+	done
+	[ $# -gt 0 ] || set -- uname -r
+	need qemu-system-x86_64; need mke2fs; need base64
+	[ -f "$CACHE/root.ext4" ] && [ -f "$CACHE/vmlinuz" ] || die "no VM disk; run: test/shells vm-build"
+	[ -d "$dir" ] || die "no folder $dir"
+	if [ -w /dev/kvm ]; then accel='-enable-kvm -cpu host'; else
+		accel='-cpu max'; echo "shells: /dev/kvm not usable, software emulation (slow, timings are meaningless)" >&2
+	fi
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/shells-vm.XXXXXX")
+	[ -n "$tmp" ] && [ -d "$tmp" ] || die "no temp folder"
+	# shellcheck disable=SC2064
+	trap "rm -rf -- '$tmp'" EXIT
+	mb=$(du -sm "$dir" | cut -f1)
+	mke2fs -q -F -t ext4 -L bleedwork -d "$dir" "$tmp/work.ext4" "$((mb * 13 / 10 + 16))M"
+	cmd=$(printf '%q ' "$@" | base64 -w0)
+	out="$tmp/out"
+	# shellcheck disable=SC2086
+	timeout "$VMTIMEOUT" qemu-system-x86_64 $accel -m 1024 -smp 2 -nographic -no-reboot -nic none \
+		-kernel "$CACHE/vmlinuz" \
+		-append "console=ttyS0 root=PARTUUID=4d595a21-01 rootwait ro quiet loglevel=0 panic=-1 init=/vminit vmcmd=$cmd" \
+		-device nvme,id=nvme0,serial=bleed \
+		-drive "file=$CACHE/root.ext4,if=none,id=root,format=raw,snapshot=on" -device nvme-ns,bus=nvme0,drive=root,nsid=1 \
+		-drive "file=$tmp/work.ext4,if=none,id=work,format=raw,snapshot=on" -device nvme-ns,bus=nvme0,drive=work,nsid=2 2>&1 | tr -d '\r' | head -c 50000000 >"$out" || true
+	rc=$(sed -n 's/^BLEED-VM-EXIT:\([0-9]*\)$/\1/p' "$out" | tail -n 1)
+	sed -n '/^BLEED-VM-START$/,/^BLEED-VM-EXIT:/{/^BLEED-VM-START$/d;/^BLEED-VM-EXIT:/d;p}' "$out"
+	[ -n "$rc" ] || { echo "shells: the VM did not report an exit status (timeout ${VMTIMEOUT}s or a crash)" >&2; return 3; }
+	return "$rc"
+}
+
+case ${1:-} in
+vm-build) vm_build ;;
+vm) shift; vm "$@" ;;
+build) build ;;
+versions) versions ;;
+run) shift; box "$@" ;;
+where) printf 'image %s\nbase %s\nsnapshot %s %s\n' "$IMG" "$BASE" "$SNAP" "$SUITE"; printf 'pkg %s\n' "${PKGS[@]}"; echo "shellspec $SHELLSPEC_VER $SHELLSPEC_SHA" ;;
+*) sed -n '2,/^set -e/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ; [ -z "${1:-}" ] || exit 2 ;;
+esac

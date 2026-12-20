@@ -1,0 +1,6 @@
+var i = 0
+while i < 100 {
+    printf x | cat > /dev/null
+    i = i + 1
+}
+say("pipe {i}")

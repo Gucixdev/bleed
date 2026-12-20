@@ -1,0 +1,4 @@
+scope "./work"
+step "a" {
+    fs.write("./elsewhere/x", "1")
+}

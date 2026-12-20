@@ -1,0 +1,7 @@
+edition 1
+let a = 2 + 3 * 4
+let mut b = a - 4
+b = b * 2
+say("a=$a b=$b")
+say(len("héllo"))
+say(17 % 5 == 2 && !(1 > 2))

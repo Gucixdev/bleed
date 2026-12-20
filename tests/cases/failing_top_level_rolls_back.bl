@@ -1,0 +1,7 @@
+use cmd false pure
+scope "./work"
+step "a" {
+    fs.write("./work/a.txt", "changed")
+}
+false
+say("not reached")

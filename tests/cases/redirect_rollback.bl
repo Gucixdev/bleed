@@ -1,0 +1,9 @@
+use cmd printf pure
+use cmd false pure
+scope "./work"
+step "overwrite" {
+    printf 'changed\n' > ./work/a.txt
+    printf 'more\n' >> ./work/keep.txt
+    printf 'fresh\n' > ./work/fresh.txt
+    false
+}

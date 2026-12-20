@@ -1,0 +1,12 @@
+fn step(n) {
+    return (n * 48271) % 2147483647
+}
+var i = 0
+var x = 1
+var c = 0
+while i < 20000 {
+    x = step(x)
+    c = (c + x) % 2147483647
+    i = i + 1
+}
+say("func {c}")

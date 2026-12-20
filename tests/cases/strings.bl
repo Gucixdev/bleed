@@ -1,0 +1,6 @@
+let name = "wor ld"
+say("hi $name!")
+say('raw $name')
+say("cost \$5 and \"quoted\"")
+say("tab[\t]")
+say("a" + "b")

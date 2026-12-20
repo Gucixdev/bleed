@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# run - measure the workloads in w/ in every shell that is installed. Meant to run inside the box or the VM
+# (test/shells vm -C STAGE -- ./run), where the shells are the pinned ones. Prints machine-readable lines:
+#   ENV key value
+#   CHECK workload shell OK|WRONG|MISSING <first line of output>
+#   RESULT workload shell mean_s stddev_s min_s
+# usage: run [-r RUNS] [-w WARMUP] [-W workload,workload] [-S shell,shell]
+# A shell only gets timed when its output for a workload equals dash's (the reference), so a fast wrong answer
+# never shows up as a win. blood is taken from $BLOOD or ./blood.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RUNS=10 WARM=2 ONLYW='' ONLYS=''
+while getopts r:w:W:S: o; do
+	case $o in
+	r) RUNS=$OPTARG ;; w) WARM=$OPTARG ;; W) ONLYW=$OPTARG ;; S) ONLYS=$OPTARG ;;
+	*) exit 2 ;;
+	esac
+done
+BLOOD=${BLOOD:-$HERE/blood}
+# key:command:extension
+SHELLS=(dash:dash:sh bash:bash:sh ksh:ksh:sh mksh:mksh:sh zsh:zsh:sh busybox:'busybox ash':sh fish:'fish --no-config --private':fish blood:"$BLOOD":bx)
+WORKLOADS=(empty arith strings func funcsub spawn pipe glob)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/bench.XXXXXX") || exit 1
+trap 'rm -rf -- "$WORK"' EXIT
+
+echo "ENV kernel $(uname -r)"
+echo "ENV cpu $(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -1)"
+echo "ENV cpus $(nproc)"
+echo "ENV runs $RUNS warmup $WARM"
+echo "ENV hyperfine $(hyperfine --version)"
+for s in "${SHELLS[@]}"; do
+	key=${s%%:*} rest=${s#*:} cmd=${rest%:*}
+	case $key in
+	dash) v=$(dpkg-query -W -f '${Version}' dash) ;;
+	bash) v=$BASH_VERSION ;;
+	busybox) v=$(busybox 2>&1 | head -1) ;;
+	fish) v=$(fish --version) ;;
+	blood) v=$($cmd -v 2>&1 | head -1) ;;
+	*) v=$(dpkg-query -W -f '${Version}' "$key" 2>/dev/null) ;;
+	esac
+	echo "ENV $key ${v:-unknown}"
+done
+
+# 2000 files for the glob workload, made once, outside every timing
+mkdir -p /tmp/g && seq 1 2000 | sed 's|^|/tmp/g/f|' | xargs touch
+
+for w in "${WORKLOADS[@]}"; do
+	[ -z "$ONLYW" ] || case ",$ONLYW," in *",$w,"*) ;; *) continue ;; esac
+	ref=''
+	for s in "${SHELLS[@]}"; do
+		key=${s%%:*} rest=${s#*:} cmd=${rest%:*} ext=${rest##*:}
+		[ -z "$ONLYS" ] || case ",$ONLYS," in *",$key,"*) ;; *) continue ;; esac
+		f=$HERE/w/$w.$ext
+		[ -f "$f" ] || { echo "CHECK $w $key MISSING no $w.$ext"; continue; }
+		# shellcheck disable=SC2086
+		out=$(timeout 60 $cmd "$f" 2>/dev/null | head -1)
+		[ -n "$out" ] || out='(no output)'
+		[ -n "$ref" ] || ref=$out
+		if [ "$out" != "$ref" ]; then echo "CHECK $w $key WRONG $out (reference: $ref)"; continue; fi
+		echo "CHECK $w $key OK $out"
+		# shellcheck disable=SC2086
+		hyperfine -N --warmup "$WARM" --runs "$RUNS" --export-csv "$WORK/r.csv" -- "$cmd $f" >/dev/null 2>&1 || { echo "CHECK $w $key FAILED hyperfine"; continue; }
+		awk -F, -v w="$w" -v k="$key" 'NR==2 {printf "RESULT %s %s %.6f %.6f %.6f\n", w, k, $2, $3, $7}' "$WORK/r.csv"
+	done
+done

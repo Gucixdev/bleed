@@ -1,0 +1,4 @@
+use cmd true pure
+use cmd false pure
+true | false | true
+say("not reached")

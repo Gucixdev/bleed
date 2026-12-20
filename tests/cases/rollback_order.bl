@@ -1,0 +1,17 @@
+use cmd printf
+use cmd false pure
+step "one" {
+    printf one > /dev/null
+} undo {
+    say("undo one")
+}
+step "two" {
+    printf two > /dev/null
+} undo {
+    say("undo two")
+}
+step "three" {
+    false
+} undo {
+    say("undo three")
+}

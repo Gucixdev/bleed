@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# blood-build - build blood (navid-m/blood, GPL-3.0, used only as a program to measure, none of its code is copied)
+# at a pinned commit, with the box's compiler and blood's own flags, into $CACHE/blood.
+# usage: blood-build        (needs git, the box from test/shells build, and network for the clone)
+set -euo pipefail
+COMMIT=e73c92e1b1d6827ede98301d512a0dcdbcdf49ef
+HERE=$(cd "$(dirname "$0")" && pwd)
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/bleed-shells"
+mkdir -p "$CACHE"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/blood-src.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+git clone -q https://github.com/navid-m/blood "$tmp/blood"
+git -C "$tmp/blood" checkout -q "$COMMIT"
+"$HERE/../shells" run --rw -C "$tmp/blood" -- sh -c \
+	'cc -std=gnu17 -O2 -w -Wno-everything -Wno-error=int-conversion -o /work/blood /work/generated/blood_linux.c -lpthread -lm && /work/blood -v'
+cp "$tmp/blood/blood" "$CACHE/blood"
+sha256sum "$CACHE/blood"

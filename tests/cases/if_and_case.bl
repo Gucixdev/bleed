@@ -1,0 +1,14 @@
+let n = int("42")
+let x = case n { Some(v) => v + 1, None => 0 }
+say(x)
+let y = if x > 40 then "big" else "small"
+say(y)
+case int("nope") { Some(_) => say("number"), None => say("not a number") }
+case x { 43 => say("forty-three"), _ => say("other") }
+case "b" { "a" => say("A"), "b" => say("B"), other => say("other $other") }
+if x == 43 then {
+    say("block")
+} else {
+    say("no")
+}
+case env("BLEED_SURELY_UNSET_VAR") { Some(v) => say(v), None => say("unset") }
